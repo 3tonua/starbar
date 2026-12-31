@@ -1,0 +1,46 @@
+# XcodeGen, Xcode and SwiftPM
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+*.xcresult/
+*.xcarchive/
+*.dSYM/
+build/
+dist/
+.DS_Store
+*.dmg
+*.pkg
+*.zip
+
+# Local settings, credentials and signing
+.env
+.env.*
+!.env.example
+*.local.xcconfig
+*.p8
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+.netrc
+secrets/
+credentials/
+Secrets.plist
+AuthKey_*
+
+# Never commit live reports, caches, exports or logs
+*.log
+*.sqlite*
+*.tsv
+*.tsv.gz
+*.csv
+*.csv.gz
+*.gz
+Reports/
+LocalData/
