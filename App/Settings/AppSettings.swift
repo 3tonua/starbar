@@ -49,6 +49,14 @@ final class AppSettings {
         didSet { defaults.set(hasCompletedWelcome, forKey: Keys.hasCompletedWelcome) }
     }
 
+    var notificationsEnabled: Bool {
+        didSet { defaults.set(notificationsEnabled, forKey: Keys.notificationsEnabled) }
+    }
+
+    var notifyLowRatingsOnly: Bool {
+        didSet { defaults.set(notifyLowRatingsOnly, forKey: Keys.notifyLowRatingsOnly) }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults) {
@@ -60,6 +68,8 @@ final class AppSettings {
         reviewFilter = defaults.string(forKey: Keys.reviewFilter).flatMap(ReviewFilter.init(rawValue:)) ?? .all
         demoScenario = defaults.string(forKey: Keys.demoScenario).flatMap(DemoScenario.init(rawValue:)) ?? .healthy
         hasCompletedWelcome = defaults.bool(forKey: Keys.hasCompletedWelcome)
+        notificationsEnabled = defaults.bool(forKey: Keys.notificationsEnabled)
+        notifyLowRatingsOnly = defaults.bool(forKey: Keys.notifyLowRatingsOnly)
     }
 
     var selection: AppSelection {
@@ -86,5 +96,7 @@ final class AppSettings {
         static let reviewFilter = "reviewFilter"
         static let demoScenario = "demoScenario"
         static let hasCompletedWelcome = "hasCompletedWelcome"
+        static let notificationsEnabled = "notificationsEnabled"
+        static let notifyLowRatingsOnly = "notifyLowRatingsOnly"
     }
 }

@@ -43,6 +43,21 @@ enum PreviewRenderer {
                 appearance: .darkAqua,
                 to: directory.appendingPathComponent("settings-dark.png")
             )
+
+            let liveDefaults = UserDefaults(suiteName: "com.3tonua.starbar.preview.live")!
+            liveDefaults.removePersistentDomain(forName: "com.3tonua.starbar.preview.live")
+            let liveSettings = AppSettings(defaults: liveDefaults)
+            let live = AppSession(mode: .live, settings: liveSettings, loadLiveCredentials: false)
+            try write(
+                SettingsView(session: live, settings: liveSettings),
+                appearance: .aqua,
+                to: directory.appendingPathComponent("settings-connect-light.png")
+            )
+            try write(
+                SettingsView(session: live, settings: liveSettings),
+                appearance: .darkAqua,
+                to: directory.appendingPathComponent("settings-connect-dark.png")
+            )
             print("Rendered previews to \(directory.path)")
         } catch {
             FileHandle.standardError.write(Data("render-preview failed: \(error)\n".utf8))

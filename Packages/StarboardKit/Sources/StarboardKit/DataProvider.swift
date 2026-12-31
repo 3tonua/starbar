@@ -6,17 +6,22 @@ public protocol DataProvider: Sendable {
 
 /// Read-only query surface shared by the Mac app and a future adapter.
 public actor StarboardClient {
-    private let provider: any DataProvider
+    private var provider: any DataProvider
     private let storage: any SnapshotStorage
     private let clock: any Clock
     private var state: StoredState
     private var lastFetchError: StarboardError?
+    private var inFlight: Task<Result<Snapshot, StarboardError>, Never>?
 
     public init(provider: any DataProvider, storage: any SnapshotStorage, clock: any Clock) {
         self.provider = provider
         self.storage = storage
         self.clock = clock
         self.state = StoredState()
+    }
+
+    public func setProvider(_ provider: any DataProvider) {
+        self.provider = provider
     }
 
     public func loadFromStorage() async {
@@ -31,9 +36,38 @@ public actor StarboardClient {
 
     @discardableResult
     public func refresh() async -> Result<Snapshot, StarboardError> {
+        if let inFlight {
+            return await inFlight.value
+        }
+        let task = Task { await self.performRefresh() }
+        inFlight = task
+        let result = await task.value
+        inFlight = nil
+        return result
+    }
+
+    public var newlyUnreadReviews: [Review] {
+        guard let snapshot = state.snapshot else { return [] }
+        let unread = unreadKeys()
+        return snapshot.reviews.filter { unread.contains($0.key) }
+    }
+
+    private func performRefresh() async -> Result<Snapshot, StarboardError> {
         do {
             let incoming = try await provider.fetchSnapshot()
+            let previousReviews = Dictionary(uniqueKeysWithValues: (state.snapshot?.reviews ?? []).map { ($0.key, $0) })
             let merged = merge(existing: state.snapshot, incoming: incoming)
+            if incoming.source == .appStoreConnect, !state.hasCompletedInitialSync {
+                state.readKeys.formUnion(merged.reviews.map(\.key))
+                state.hasCompletedInitialSync = true
+            } else if incoming.source == .appStoreConnect {
+                for review in merged.reviews {
+                    if let previous = previousReviews[review.key],
+                       previous.title != review.title || previous.body != review.body || previous.rating != review.rating {
+                        state.readKeys.remove(review.key)
+                    }
+                }
+            }
             state.snapshot = merged
             state.lastError = nil
             lastFetchError = nil
@@ -214,6 +248,7 @@ public actor StarboardClient {
     public func clearAccountData() async {
         state = StoredState()
         lastFetchError = nil
+        inFlight = nil
         try? await storage.clear()
     }
 
@@ -226,8 +261,14 @@ public actor StarboardClient {
         case .offline: .offline
         case .permissionDenied: .permissionDenied
         case .disconnected: .disconnected
+        case .unauthorized, .tokenExpired: .disconnected
+        case .rateLimited: snapshotAccessFallback
         case .empty, .decodingFailed, .none: .disconnected
         }
+    }
+
+    private var snapshotAccessFallback: AccessState {
+        state.snapshot?.reviewsAccess ?? .offline
     }
 
     private func matchingSnapshot(account: AccountID) -> Snapshot? {

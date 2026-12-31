@@ -15,7 +15,7 @@ struct WelcomeView: View {
             HStack {
                 Button(String(localized: "Try Demo")) { onTryDemo() }
                     .keyboardShortcut(.defaultAction)
-                Button(String(localized: "Continue without an account")) { onContinueWithoutAccount() }
+                Button(String(localized: "Connect later in Settings")) { onContinueWithoutAccount() }
             }
         }
         .padding(24)

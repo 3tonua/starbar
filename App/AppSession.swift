@@ -8,8 +8,8 @@ import StarboardKit
 final class AppSession {
     let mode: LaunchMode
     let settings: AppSettings
-    let accountID: AccountID
 
+    private(set) var accountID: AccountID
     private(set) var apps: [StoreApp] = []
     private(set) var reviews: [Review] = []
     private(set) var unreadCount = 0
@@ -21,13 +21,19 @@ final class AppSession {
     private(set) var salesAccess: AccessState = .disconnected
     private(set) var lastError: StarboardError?
     private(set) var isRefreshing = false
+    private(set) var isConnected = false
+    private(set) var connectedKeyID: String?
     var expandedReviewID: ReviewID?
+    var connectError: String?
 
     private var client: StarboardClient
     private var demoProvider: DemoProvider?
     private let clock: any Clock
+    private let notifier = ReviewNotifier()
+    private var refreshTask: Task<Void, Never>?
+    private var retryAfter: Date?
 
-    init(mode: LaunchMode, settings: AppSettings) {
+    init(mode: LaunchMode, settings: AppSettings, loadLiveCredentials: Bool = true) {
         self.mode = mode
         self.settings = settings
         self.accountID = mode.isDemo ? DemoCatalog.accountID : AccountID("local")
@@ -36,6 +42,16 @@ final class AppSession {
         if mode.isDemo {
             let provider = DemoProvider(scenario: settings.demoScenario)
             self.demoProvider = provider
+            self.client = StarboardClient(provider: provider, storage: storage, clock: clock)
+        } else if loadLiveCredentials, let credentials = KeychainStore.load() {
+            self.accountID = credentials.accountID
+            self.isConnected = true
+            self.connectedKeyID = credentials.keyID
+            let provider = LiveProvider(
+                transport: AppleConnectTransport(),
+                credentials: KeychainCredentials(),
+                clock: clock
+            )
             self.client = StarboardClient(provider: provider, storage: storage, clock: clock)
         } else {
             self.client = StarboardClient(provider: DisconnectedProvider(), storage: storage, clock: clock)
@@ -50,23 +66,100 @@ final class AppSession {
         if isDemo, CommandLine.arguments.contains("--demo") {
             try? FileManager.default.removeItem(at: mode.storageDirectory)
         }
+        if !isDemo {
+            notifier.configure()
+            notifier.onOpenReview = { [weak self] appID, reviewID in
+                Task { await self?.openReview(appID: appID, reviewID: reviewID) }
+            }
+        }
         await client.loadFromStorage()
         if isDemo, settings.demoScenario == .offline {
             await seedOfflineCacheIfNeeded()
         }
         await refresh()
+        startRefreshLoopIfNeeded()
     }
 
     func refresh() async {
+        if let retryAfter, retryAfter > Date() {
+            return
+        }
         isRefreshing = true
         defer { isRefreshing = false }
+        let previousUnread = unreadKeys
         let result = await client.refresh()
         switch result {
         case .success:
             lastError = nil
+            retryAfter = nil
         case .failure(let error):
             lastError = error
+            if case .rateLimited(let seconds) = error {
+                retryAfter = Date().addingTimeInterval(seconds ?? 60)
+            }
         }
+        await reloadQueries()
+        await notifyIfNeeded(previousUnread: previousUnread)
+    }
+
+    func connect(
+        keyID: String,
+        issuerID: String,
+        privateKeyPEM: String,
+        vendorNumber: String,
+        isIndividual: Bool
+    ) async {
+        guard !isDemo else { return }
+        connectError = nil
+        let trimmedKey = keyID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedIssuer = issuerID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedVendor = vendorNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty, privateKeyPEM.contains("BEGIN") else {
+            connectError = String(localized: "Choose a .p8 key and enter the Key ID.")
+            return
+        }
+        if !isIndividual, trimmedIssuer.isEmpty {
+            connectError = String(localized: "Team keys need an Issuer ID.")
+            return
+        }
+        let credentials = APICredentials(
+            keyID: trimmedKey,
+            issuerID: isIndividual ? nil : trimmedIssuer,
+            privateKeyPEM: privateKeyPEM,
+            vendorNumber: trimmedVendor.isEmpty ? nil : trimmedVendor,
+            isIndividual: isIndividual
+        )
+        do {
+            try KeychainStore.save(credentials)
+        } catch {
+            connectError = String(localized: "The key could not be saved in Keychain.")
+            return
+        }
+        await client.clearAccountData()
+        accountID = credentials.accountID
+        isConnected = true
+        connectedKeyID = credentials.keyID
+        let provider = LiveProvider(
+            transport: AppleConnectTransport(),
+            credentials: KeychainCredentials(),
+            clock: clock
+        )
+        await client.setProvider(provider)
+        await refresh()
+        startRefreshLoopIfNeeded()
+    }
+
+    func disconnect() async {
+        guard !isDemo else { return }
+        refreshTask?.cancel()
+        refreshTask = nil
+        KeychainStore.delete()
+        await client.clearAccountData()
+        await client.setProvider(DisconnectedProvider())
+        accountID = AccountID("local")
+        isConnected = false
+        connectedKeyID = nil
+        lastError = .disconnected
         await reloadQueries()
     }
 
@@ -127,6 +220,20 @@ final class AppSession {
         }
     }
 
+    func openReview(appID: AppID, reviewID: ReviewID) async {
+        await setSelection(.app(appID))
+        if let review = reviews.first(where: { $0.id == reviewID }) {
+            expandedReviewID = review.id
+            await markRead(review)
+        }
+    }
+
+    func enableNotifications() async {
+        guard !isDemo else { return }
+        let allowed = await notifier.requestAuthorization()
+        settings.notificationsEnabled = allowed
+    }
+
     func appName(for id: AppID) -> String {
         apps.first(where: { $0.id == id })?.name ?? id.rawValue
     }
@@ -146,6 +253,28 @@ final class AppSession {
             guard let entry = proceeds.first else { return nil }
             return Formatters.money(entry.value, currency: entry.key, compact: true)
         }
+    }
+
+    private func startRefreshLoopIfNeeded() {
+        guard !isDemo, isConnected, refreshTask == nil else { return }
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(10 * 60))
+                guard !Task.isCancelled else { break }
+                await self?.refresh()
+            }
+        }
+    }
+
+    private func notifyIfNeeded(previousUnread: Set<ReviewKey>) async {
+        guard !isDemo, settings.notificationsEnabled, lastError == nil else { return }
+        let fresh = reviews.filter { unreadKeys.contains($0.key) && !previousUnread.contains($0.key) }
+        guard !fresh.isEmpty else { return }
+        await notifier.post(
+            reviews: fresh,
+            appName: { [weak self] id in self?.appName(for: id) ?? id.rawValue },
+            lowRatingsOnly: settings.notifyLowRatingsOnly
+        )
     }
 
     private func seedOfflineCacheIfNeeded() async {

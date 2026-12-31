@@ -291,6 +291,7 @@ struct PopoverView: View {
     private var downloadsValue: String {
         if session.salesAccess == .permissionDenied { return String(localized: "No access") }
         if session.salesAccess == .disconnected { return String(localized: "Not connected") }
+        if session.salesAccess == .missingVendor { return String(localized: "Needs vendor number") }
         guard let value = session.summary?.downloads.downloads else { return String(localized: "No data") }
         return Formatters.downloads(value)
     }
@@ -298,6 +299,7 @@ struct PopoverView: View {
     private var proceedsValue: String {
         if session.salesAccess == .permissionDenied { return String(localized: "No access") }
         if session.salesAccess == .disconnected { return String(localized: "Not connected") }
+        if session.salesAccess == .missingVendor { return String(localized: "Needs vendor number") }
         guard let proceeds = session.summary?.proceeds.proceedsByCurrency, !proceeds.isEmpty else {
             return String(localized: "No data")
         }
@@ -338,6 +340,9 @@ struct PopoverView: View {
         if session.salesAccess == .disconnected {
             return String(localized: "Connect App Store Connect to load downloads and proceeds.")
         }
+        if session.salesAccess == .missingVendor {
+            return String(localized: "Add a Vendor Number in Settings to load downloads and proceeds.")
+        }
         return String(localized: "No sales data for this period.")
     }
 
@@ -374,10 +379,22 @@ struct PopoverView: View {
             return String(localized: "No network. Showing the last successful snapshot.")
         }
         if session.lastError == .disconnected {
-            return String(localized: "No App Store Connect access. Try Demo or connect an account later.")
+            return String(localized: "No App Store Connect access. Try Demo or connect an account in Settings.")
+        }
+        if session.lastError == .unauthorized || session.lastError == .tokenExpired {
+            return String(localized: "The API key was rejected. Check the Key ID, Issuer ID and .p8 file.")
+        }
+        if case .rateLimited = session.lastError {
+            return String(localized: "App Store Connect asked Starbar to wait before refreshing again.")
+        }
+        if session.freshness.isStale, session.lastError != nil {
+            return String(localized: "Showing the last successful snapshot. Refresh to try again.")
         }
         if session.salesAccess == .permissionDenied {
             return String(localized: "Reviews are available. Sales reports need additional access.")
+        }
+        if session.salesAccess == .missingVendor, session.isConnected {
+            return String(localized: "Reviews can load. Sales reports need a Vendor Number.")
         }
         if session.settings.demoScenario == .empty && session.isDemo {
             return String(localized: "Demo: this account currently has no reviews or sales data.")

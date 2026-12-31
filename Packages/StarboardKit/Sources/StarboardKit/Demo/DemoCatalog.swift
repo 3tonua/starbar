@@ -15,12 +15,14 @@ public enum DemoCatalog {
     public static let harborNotes = StoreApp(
         id: AppID("demo-harbor-notes"),
         name: "Harbor Notes",
-        bundleID: "com.example.harbornotes"
+        bundleID: "com.example.harbornotes",
+        sku: "harbor-notes"
     )
     public static let tideClock = StoreApp(
         id: AppID("demo-tide-clock"),
         name: "Tide Clock",
-        bundleID: "com.example.tideclock"
+        bundleID: "com.example.tideclock",
+        sku: "tide-clock"
     )
     public static let apps = [harborNotes, tideClock]
 

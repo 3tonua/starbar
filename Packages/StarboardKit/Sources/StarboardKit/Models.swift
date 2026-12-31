@@ -35,11 +35,21 @@ public struct StoreApp: Hashable, Sendable, Codable, Identifiable {
     public var id: AppID
     public var name: String
     public var bundleID: String
+    public var sku: String
 
-    public init(id: AppID, name: String, bundleID: String) {
+    public init(id: AppID, name: String, bundleID: String, sku: String = "") {
         self.id = id
         self.name = name
         self.bundleID = bundleID
+        self.sku = sku
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(AppID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        bundleID = try container.decode(String.self, forKey: .bundleID)
+        sku = try container.decodeIfPresent(String.self, forKey: .sku) ?? ""
     }
 }
 
@@ -180,6 +190,7 @@ public enum AccessState: String, Sendable, Codable {
     case disconnected
     case permissionDenied
     case offline
+    case missingVendor
 }
 
 /// One app's measured sales for a reporting day. `nil` metrics mean the report was not available.
@@ -464,16 +475,63 @@ public enum StarboardError: Error, Sendable, Equatable {
     case disconnected
     case empty
     case decodingFailed
+    case unauthorized
+    case tokenExpired
+    case rateLimited(retryAfter: TimeInterval?)
 }
 
 public struct StoredState: Hashable, Sendable, Codable {
     public var snapshot: Snapshot?
     public var readKeys: Set<ReviewKey>
     public var lastError: String?
+    public var hasCompletedInitialSync: Bool
 
-    public init(snapshot: Snapshot? = nil, readKeys: Set<ReviewKey> = [], lastError: String? = nil) {
+    public init(
+        snapshot: Snapshot? = nil,
+        readKeys: Set<ReviewKey> = [],
+        lastError: String? = nil,
+        hasCompletedInitialSync: Bool = false
+    ) {
         self.snapshot = snapshot
         self.readKeys = readKeys
         self.lastError = lastError
+        self.hasCompletedInitialSync = hasCompletedInitialSync
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        snapshot = try container.decodeIfPresent(Snapshot.self, forKey: .snapshot)
+        readKeys = try container.decodeIfPresent(Set<ReviewKey>.self, forKey: .readKeys) ?? []
+        lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
+        hasCompletedInitialSync = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedInitialSync) ?? false
+    }
+}
+
+public struct APICredentials: Sendable, Equatable {
+    public var keyID: String
+    public var issuerID: String?
+    public var privateKeyPEM: String
+    public var vendorNumber: String?
+    public var isIndividual: Bool
+
+    public init(
+        keyID: String,
+        issuerID: String?,
+        privateKeyPEM: String,
+        vendorNumber: String? = nil,
+        isIndividual: Bool = false
+    ) {
+        self.keyID = keyID
+        self.issuerID = issuerID
+        self.privateKeyPEM = privateKeyPEM
+        self.vendorNumber = vendorNumber
+        self.isIndividual = isIndividual
+    }
+
+    public var accountID: AccountID {
+        if isIndividual {
+            return AccountID("individual-\(keyID)")
+        }
+        return AccountID(issuerID ?? keyID)
     }
 }
