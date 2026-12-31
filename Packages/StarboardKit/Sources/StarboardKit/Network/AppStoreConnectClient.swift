@@ -80,6 +80,79 @@ public actor AppStoreConnectClient {
         return reviews
     }
 
+    public func createOngoingAnalyticsRequest(appID: AppID) async throws {
+        let url = URL(string: "\(Self.host)/v1/analyticsReportRequests")!
+        let body = AnalyticsRequestCreate(
+            data: .init(
+                type: "analyticsReportRequests",
+                attributes: .init(accessType: "ONGOING"),
+                relationships: .init(app: .init(data: .init(type: "apps", id: appID.rawValue)))
+            )
+        )
+        let response = try await send(url, method: "POST", body: try JSONEncoder().encode(body))
+        switch response.statusCode {
+        case 201, 409:
+            return
+        default:
+            throw mapStatus(response)
+        }
+    }
+
+    public func listAnalyticsRequests(appID: AppID) async throws -> [AnalyticsReportRequestInfo] {
+        let url = URL(string: "\(Self.host)/v1/apps/\(appID.rawValue)/analyticsReportRequests?limit=200")!
+        let payload = try await getJSONAllowingEmpty(url)
+        guard let payload else { return [] }
+        let decoded = try decode(AnalyticsRequestsResponse.self, from: payload)
+        return decoded.data.map {
+            AnalyticsReportRequestInfo(
+                id: $0.id,
+                accessType: $0.attributes.accessType ?? "",
+                stoppedDueToInactivity: $0.attributes.stoppedDueToInactivity ?? false
+            )
+        }
+    }
+
+    public func listAnalyticsReports(requestID: String) async throws -> [AnalyticsReportInfo] {
+        var reports: [AnalyticsReportInfo] = []
+        var url: URL? = URL(string: "\(Self.host)/v1/analyticsReportRequests/\(requestID)/reports?limit=200")
+        var pages = 0
+        while let current = url, pages < 20 {
+            pages += 1
+            let decoded = try decode(AnalyticsReportsResponse.self, from: try await getJSON(current))
+            reports.append(contentsOf: decoded.data.map {
+                AnalyticsReportInfo(id: $0.id, name: $0.attributes.name ?? "", category: $0.attributes.category ?? "")
+            })
+            url = nextURL(decoded.links?.next)
+        }
+        return reports
+    }
+
+    public func listAnalyticsInstances(reportID: String) async throws -> [AnalyticsInstanceInfo] {
+        var instances: [AnalyticsInstanceInfo] = []
+        var url: URL? = URL(
+            string: "\(Self.host)/v1/analyticsReports/\(reportID)/instances?filter[granularity]=DAILY&limit=200"
+        )
+        var pages = 0
+        while let current = url, pages < 10 {
+            pages += 1
+            let decoded = try decode(AnalyticsInstancesResponse.self, from: try await getJSON(current))
+            instances.append(contentsOf: decoded.data.map {
+                AnalyticsInstanceInfo(id: $0.id, processingDate: $0.attributes.processingDate ?? "")
+            })
+            url = nextURL(decoded.links?.next)
+        }
+        return instances
+    }
+
+    public func listAnalyticsSegmentURLs(instanceID: String) async throws -> [URL] {
+        let url = URL(string: "\(Self.host)/v1/analyticsReportInstances/\(instanceID)/segments?limit=200")!
+        let decoded = try decode(AnalyticsSegmentsResponse.self, from: try await getJSON(url))
+        return decoded.data.compactMap { item in
+            guard let raw = item.attributes.url else { return nil }
+            return URL(string: raw)
+        }
+    }
+
     public func downloadDailySales(vendorNumber: String, day: CalendarDay) async throws -> Data? {
         var components = URLComponents(string: "\(Self.host)/v1/salesReports")!
         components.queryItems = [
@@ -107,11 +180,27 @@ public actor AppStoreConnectClient {
         return response.body
     }
 
-    private func send(_ url: URL, retriedAfterUnauthorized: Bool = false) async throws -> HTTPResponse {
+    private func getJSONAllowingEmpty(_ url: URL) async throws -> Data? {
+        let response = try await send(url)
+        if response.statusCode == 404 { return nil }
+        guard response.statusCode == 200 else { throw mapStatus(response) }
+        return response.body
+    }
+
+    private func send(
+        _ url: URL,
+        method: String = "GET",
+        body: Data? = nil,
+        retriedAfterUnauthorized: Bool = false
+    ) async throws -> HTTPResponse {
         let creds = try await credentials.credentials()
         let token = try await tokens.currentToken(credentials: creds, clock: clock)
         var request = URLRequest(url: url)
-        request.httpMethod = "GET"
+        request.httpMethod = method
+        request.httpBody = body
+        if body != nil {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         if url.path.contains("salesReports") {
             request.setValue("application/a-gzip", forHTTPHeaderField: "Accept")
@@ -121,7 +210,7 @@ public actor AppStoreConnectClient {
         let response = try await transport.send(request)
         if response.statusCode == 401, !retriedAfterUnauthorized {
             await tokens.invalidate()
-            return try await send(url, retriedAfterUnauthorized: true)
+            return try await send(url, method: method, body: body, retriedAfterUnauthorized: true)
         }
         return response
     }
@@ -222,4 +311,103 @@ private struct IncludedResource: Decodable {
 
 private struct PageLinks: Decodable {
     var next: String?
+}
+
+public struct AnalyticsReportRequestInfo: Sendable {
+    public var id: String
+    public var accessType: String
+    public var stoppedDueToInactivity: Bool
+}
+
+public struct AnalyticsReportInfo: Sendable {
+    public var id: String
+    public var name: String
+    public var category: String
+}
+
+public struct AnalyticsInstanceInfo: Sendable {
+    public var id: String
+    public var processingDate: String
+}
+
+private struct AnalyticsRequestCreate: Encodable {
+    var data: AnalyticsRequestCreateData
+}
+
+private struct AnalyticsRequestCreateData: Encodable {
+    var type: String
+    var attributes: AnalyticsRequestCreateAttributes
+    var relationships: AnalyticsRequestCreateRelationships
+}
+
+private struct AnalyticsRequestCreateAttributes: Encodable {
+    var accessType: String
+}
+
+private struct AnalyticsRequestCreateRelationships: Encodable {
+    var app: AnalyticsRequestCreateApp
+}
+
+private struct AnalyticsRequestCreateApp: Encodable {
+    var data: AnalyticsRequestCreateAppData
+}
+
+private struct AnalyticsRequestCreateAppData: Encodable {
+    var type: String
+    var id: String
+}
+
+private struct AnalyticsRequestsResponse: Decodable {
+    var data: [AnalyticsRequestResource]
+}
+
+private struct AnalyticsRequestResource: Decodable {
+    var id: String
+    var attributes: AnalyticsRequestAttributes
+}
+
+private struct AnalyticsRequestAttributes: Decodable {
+    var accessType: String?
+    var stoppedDueToInactivity: Bool?
+}
+
+private struct AnalyticsReportsResponse: Decodable {
+    var data: [AnalyticsReportResource]
+    var links: PageLinks?
+}
+
+private struct AnalyticsReportResource: Decodable {
+    var id: String
+    var attributes: AnalyticsReportAttributes
+}
+
+private struct AnalyticsReportAttributes: Decodable {
+    var name: String?
+    var category: String?
+}
+
+private struct AnalyticsInstancesResponse: Decodable {
+    var data: [AnalyticsInstanceResource]
+    var links: PageLinks?
+}
+
+private struct AnalyticsInstanceResource: Decodable {
+    var id: String
+    var attributes: AnalyticsInstanceAttributes
+}
+
+private struct AnalyticsInstanceAttributes: Decodable {
+    var processingDate: String?
+}
+
+private struct AnalyticsSegmentsResponse: Decodable {
+    var data: [AnalyticsSegmentResource]
+}
+
+private struct AnalyticsSegmentResource: Decodable {
+    var attributes: AnalyticsSegmentAttributes
+}
+
+private struct AnalyticsSegmentAttributes: Decodable {
+    var url: String?
 }

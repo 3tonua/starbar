@@ -79,6 +79,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindow?.show()
     }
 
+    func showAnalytics() {
+        session?.setPopoverTab(.analytics)
+        statusItem?.showPopover()
+    }
+
     func quit() {
         NSApp.terminate(nil)
     }
@@ -94,7 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "Starbar Demo"
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 380, height: 620))
+        window.setContentSize(NSSize(width: 400, height: 680))
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -111,6 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = AppSettings(defaults: defaults)
         let session = AppSession(mode: mode, settings: settings)
         self.session = session
+        if !mode.isDemo {
+            Updater.shared.start()
+        }
         let statusItem = StatusItemController(session: session, openSettings: { [weak self] in
             self?.showSettings()
         }, quit: { [weak self] in
@@ -126,6 +134,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if CommandLine.arguments.contains("--show-settings") {
                 showSettings()
+            }
+            if CommandLine.arguments.contains("--show-analytics") {
+                session.setPopoverTab(.analytics)
+                statusItem.showPopover()
+                showInspectionWindow(session: session)
             }
         }
     }

@@ -9,12 +9,16 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.2.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "3"
 
 packages:
   StarboardKit:
     path: Packages/StarboardKit
+  # In-app updates; release.sh signs the zip and writes appcast.xml.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.10.1"
 
 targets:
   Starbar:
@@ -24,6 +28,7 @@ targets:
       - path: App
     dependencies:
       - package: StarboardKit
+      - package: Sparkle
     info:
       path: App/Resources/Info.plist
       properties:
@@ -35,6 +40,13 @@ targets:
         LSApplicationCategoryType: public.app-category.developer-tools
         NSHumanReadableCopyright: "© 2026 Anton Ivanov. MIT License."
         ITSAppUsesNonExemptEncryption: false
+        # Sparkle: the appcast is attached to every GitHub release; "latest" is the newest published one.
+        SUFeedURL: https://github.com/3tonua/starbar/releases/latest/download/appcast.xml
+        # Public half of the Starbar EdDSA key in the release Mac's login Keychain
+        # (Sparkle generate_keys --account starbar). Do not reuse another app's key.
+        SUPublicEDKey: iC5NBbYyRsd7a1f5r+3IkXPAMDqNsvbLcrY5l7wsi3g=
+        SUEnableAutomaticChecks: true
+        SUAutomaticallyUpdate: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.3tonua.starbar

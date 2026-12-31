@@ -2,6 +2,18 @@ import Foundation
 
 public protocol DataProvider: Sendable {
     func fetchSnapshot() async throws -> Snapshot
+    func fetchAnalytics() async throws -> AnalyticsSnapshot
+    func requestAnalyticsReports() async throws
+}
+
+extension DataProvider {
+    public func fetchAnalytics() async throws -> AnalyticsSnapshot {
+        throw StarboardError.disconnected
+    }
+
+    public func requestAnalyticsReports() async throws {
+        throw StarboardError.disconnected
+    }
 }
 
 /// Read-only query surface shared by the Mac app and a future adapter.
@@ -69,6 +81,9 @@ public actor StarboardClient {
                 }
             }
             state.snapshot = merged
+            if let analytics = try? await provider.fetchAnalytics() {
+                state.analytics = analytics
+            }
             state.lastError = nil
             lastFetchError = nil
             try? await storage.save(state)
@@ -211,6 +226,24 @@ public actor StarboardClient {
             proceeds: proceeds,
             freshness: Aggregation.freshness(snapshot: snapshot, source: snapshot.source, isStale: isStale),
             salesAccess: snapshot.salesAccess
+        )
+    }
+
+    public func requestAnalyticsReports() async throws {
+        try await provider.requestAnalyticsReports()
+        if let analytics = try? await provider.fetchAnalytics() {
+            state.analytics = analytics
+            try? await storage.save(state)
+        }
+    }
+
+    public func analytics(_ query: AnalyticsQuery) -> AnalyticsResult {
+        let snapshot = state.analytics.flatMap { $0.accountID == query.accountID ? $0 : nil }
+        return AnalyticsAggregation.result(
+            snapshot: snapshot,
+            query: query,
+            clock: clock,
+            isStale: isStale
         )
     }
 

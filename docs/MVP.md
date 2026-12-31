@@ -11,15 +11,19 @@ Provide an obvious Quit action. On first launch offer demo mode. Support
 `--demo` for repeatable offline launches with a clearly visible Demo label.
 
 - Default to a template star and unread count. Hide the count at zero.
-  Allow one optional metric such as first-time downloads. Keep it short
-  enough for a laptop with a notch. Keep financial figures opt-in.
-- Start the popover with an All Apps / single app selector and a 7d / 30d
-  switch. Follow with first-time downloads, estimated proceeds, comparison
-  with the preceding equal period and a compact daily chart for the selected
-  metric. A click on a metric changes the chart. Show dates and units.
-- Show recent reviews with app, stars, title, body, territory, date and reply
-  status. Allow expanding a row, marking as read and filtering to unread or
-  unanswered. Reading locally and replying in the store are separate states.
+  Show first-time downloads in the menu bar by default. Allow proceeds or a
+  selected Analytics metric instead. Keep it short enough for a laptop with a
+  notch. Keep financial figures opt-in.
+- Start the popover with an All Apps / single app selector and Analytics or
+  Reviews tabs. Keep the selected tab after the popover closes.
+- On Analytics, show a 7d / 30d sales switch, first-time downloads, estimated
+  proceeds, comparison with the preceding equal period and a compact daily
+  chart. A click on a metric changes the chart. Show dates and units. Then
+  show Analytics Reports with 7d / 30d / 90d filters.
+- On Reviews, show recent reviews with app, stars, title, body, territory, date
+  and reply status. Allow expanding a row, marking as read and filtering to
+  unread or unanswered. Reading locally and replying in the store are separate
+  states.
 - Include refresh, data-through date, last successful sync, settings, and a
   route to App Store Connect. Avoid dead controls in the demo.
 - Provide at least two fictional apps, 60 days of consistent data, several
@@ -82,8 +86,9 @@ and late data. Show failures for each source independently.
 Add active subscriptions and trials from subscription reports. Treat active
 subscriptions as a snapshot, not a sum of daily counts. Then explore impressions,
 product page views, conversion and acquisition sources using Analytics Reports.
-Handle privacy thresholds, revisions and delayed data. Enabling report creation
-requires an explicit decision before adding any API write. Keep TestFlight and
+Handle privacy thresholds, revisions and delayed data. Report creation is allowed
+only as an explicit user action that creates an ONGOING Analytics Report Request.
+Keep TestFlight and
 App Review status for a later iteration.
 
 ## Future adapter

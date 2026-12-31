@@ -13,18 +13,49 @@ struct PopoverView: View {
             header
             statusBanner
             controls
-            metrics
-            chart
-            Divider()
-            reviewHeader
-            reviewList
+            tabPicker
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             Divider()
             footer
         }
         .padding(14)
-        .frame(width: 380)
-        .frame(maxHeight: 680)
+        .frame(width: 400, height: 640)
         .background(.background)
+    }
+
+    private var tabPicker: some View {
+        Picker(String(localized: "Popover section"), selection: tabBinding) {
+            Text("Analytics").tag(PopoverTab.analytics)
+            Text("Reviews").tag(PopoverTab.reviews)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityLabel(String(localized: "Popover section"))
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch session.settings.popoverTab {
+        case .analytics:
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    AnalyticsPanel(session: session)
+                    Divider()
+                    salesPeriod
+                    metrics
+                    chart
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .defaultScrollAnchor(.top)
+        case .reviews:
+            VStack(alignment: .leading, spacing: 12) {
+                reviewHeader
+                reviewList
+                Spacer(minLength: 0)
+            }
+        }
     }
 
     private var header: some View {
@@ -40,7 +71,7 @@ struct PopoverView: View {
                     .accessibilityLabel(String(localized: "Demo mode"))
             }
             Spacer()
-            Text(periodLabel)
+            Text(headerPeriodLabel)
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -60,23 +91,28 @@ struct PopoverView: View {
     }
 
     private var controls: some View {
-        HStack {
-            Picker(String(localized: "App"), selection: appBinding) {
-                Text("All Apps").tag(Optional<String>.none)
-                ForEach(session.apps) { app in
-                    Text(app.name).tag(Optional(app.id.rawValue))
-                }
+        Picker(String(localized: "App"), selection: appBinding) {
+            Text("All Apps").tag(Optional<String>.none)
+            ForEach(session.apps) { app in
+                Text(app.name).tag(Optional(app.id.rawValue))
             }
-            .labelsHidden()
-            .accessibilityLabel(String(localized: "App selection"))
+        }
+        .labelsHidden()
+        .accessibilityLabel(String(localized: "App selection"))
+    }
 
+    private var salesPeriod: some View {
+        HStack {
+            Text("Sales")
+                .font(.subheadline.weight(.semibold))
+            Spacer()
             Picker(String(localized: "Period"), selection: periodBinding) {
                 Text("7D").tag(MetricPeriod.last7Days)
                 Text("30D").tag(MetricPeriod.last30Days)
             }
             .pickerStyle(.segmented)
             .frame(width: 92)
-            .accessibilityLabel(String(localized: "Period"))
+            .accessibilityLabel(String(localized: "Sales period"))
         }
     }
 
@@ -125,7 +161,7 @@ struct PopoverView: View {
                         AxisValueLabel(format: .dateTime.month(.abbreviated).day())
                     }
                 }
-                .frame(height: 92)
+                .frame(height: 72)
                 .accessibilityLabel(chartTitle)
                 if series.coverage.status == .partial {
                     Text("Some days are missing. Gaps are not shown as zero.")
@@ -178,7 +214,8 @@ struct PopoverView: View {
                         }
                     }
                 }
-                .frame(minHeight: 140, maxHeight: 220)
+                .defaultScrollAnchor(.top)
+                .frame(maxHeight: .infinity)
             }
         }
     }
@@ -199,6 +236,16 @@ struct PopoverView: View {
                 .disabled(session.isRefreshing)
                 .keyboardShortcut("r", modifiers: [.command])
                 .accessibilityLabel(String(localized: "Refresh"))
+            }
+            if !session.isDemo, let version = Updater.shared.availableVersion {
+                HStack {
+                    Text("Starbar \(version) is available.")
+                        .font(.caption)
+                    Spacer()
+                    Button(String(localized: "Update")) { Updater.shared.update() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
             }
             HStack {
                 Button(String(localized: "App Store Connect")) {
@@ -269,6 +316,13 @@ struct PopoverView: View {
         )
     }
 
+    private var tabBinding: Binding<PopoverTab> {
+        Binding(
+            get: { session.settings.popoverTab },
+            set: { session.setPopoverTab($0) }
+        )
+    }
+
     private var periodBinding: Binding<MetricPeriod> {
         Binding(
             get: { session.settings.selectedPeriod },
@@ -283,7 +337,10 @@ struct PopoverView: View {
         )
     }
 
-    private var periodLabel: String {
+    private var headerPeriodLabel: String {
+        if session.settings.popoverTab == .analytics, let analytics = session.analytics {
+            return "\(Formatters.day(analytics.range.start)) – \(Formatters.day(analytics.range.end))"
+        }
         guard let summary = session.summary else { return "" }
         return "\(Formatters.day(summary.range.start)) – \(Formatters.day(summary.range.end))"
     }

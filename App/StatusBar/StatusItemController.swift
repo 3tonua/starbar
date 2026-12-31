@@ -10,7 +10,11 @@ final class StatusItemController: NSObject {
     private let openSettings: () -> Void
     private let quit: () -> Void
 
-    init(session: AppSession, openSettings: @escaping () -> Void, quit: @escaping () -> Void) {
+    init(
+        session: AppSession,
+        openSettings: @escaping () -> Void,
+        quit: @escaping () -> Void
+    ) {
         self.session = session
         self.openSettings = openSettings
         self.quit = quit
@@ -27,7 +31,7 @@ final class StatusItemController: NSObject {
 
         popover.behavior = .transient
         popover.animates = false
-        popover.contentSize = NSSize(width: 380, height: 560)
+        popover.contentSize = NSSize(width: 400, height: 640)
         reload()
         observeSession()
     }
@@ -71,6 +75,7 @@ final class StatusItemController: NSObject {
         withObservationTracking {
             _ = session.unreadCount
             _ = session.summary
+            _ = session.analyticsOverview
             _ = session.settings.menuBarMetric
             _ = session.lastError
         } onChange: { [weak self] in
