@@ -24,12 +24,16 @@ is the home of Starbar, a macOS menu bar app. Keep it independent from other app
   Never commit private keys, tokens, real IDs, reviews, reports or account data.
   Never print request headers, signed URLs, response bodies or credentials.
 - Demo and test runs must work offline without reading any credentials,
-  contacting Apple, scheduling notifications or writing to a live profile.
+  contacting Apple, scheduling notifications, checking for updates or writing
+  to a live profile.
 - Live access uses only user-selected App Store Connect credentials. Store secrets
   in Keychain, keep short-lived tokens in memory, and provide a disconnect action
   that clears account data. Never inspect unrelated apps or developer credentials.
-- No writes to App Store Connect, review replies, telemetry or hosted backend.
-  Keep release signing, distribution and Homebrew out of the development flow.
+- No writes to App Store Connect except an explicit user action that creates an
+  ONGOING Analytics Report Request. No review replies, telemetry or hosted backend.
+  Keep Debug builds ad hoc signed. Release signing, notarization, Sparkle
+  signing and GitHub drafts belong in `scripts/release.sh`, not in the everyday
+  Debug flow. Homebrew stays out until a published release exists.
 
 ## Validation once the scaffold exists
 
@@ -41,6 +45,12 @@ xcodegen generate
 xcodebuild -project Starbar.xcodeproj -scheme Starbar -configuration Debug \
   -destination 'platform=macOS' -derivedDataPath "$PWD/.build/DerivedData" build
 git diff --check
+```
+
+Release artifacts, when asked:
+
+```sh
+scripts/release.sh --no-upload
 ```
 
 Run the demo and inspect the menu bar, popover and settings in light and dark

@@ -19,12 +19,18 @@ final class AppSession {
     private(set) var freshness = Freshness(dataThrough: nil, fetchedAt: nil, source: .cache, isStale: true)
     private(set) var reviewsAccess: AccessState = .disconnected
     private(set) var salesAccess: AccessState = .disconnected
+    private(set) var analytics: AnalyticsResult?
+    private(set) var analyticsOverview: [AnalyticsMetric: Decimal] = [:]
+    private(set) var analyticsAccess: AnalyticsAccess = .disconnected
     private(set) var lastError: StarboardError?
     private(set) var isRefreshing = false
     private(set) var isConnected = false
     private(set) var connectedKeyID: String?
     var expandedReviewID: ReviewID?
     var connectError: String?
+    var analyticsRequestError: String?
+    private(set) var isRequestingAnalytics = false
+    private var previewAnalyticsAccess: AnalyticsAccess?
 
     private var client: StarboardClient
     private var demoProvider: DemoProvider?
@@ -206,6 +212,84 @@ final class AppSession {
         await reloadQueries()
     }
 
+    func setAnalyticsPeriod(_ period: AnalyticsPeriod) async {
+        settings.analyticsPeriod = period
+        await reloadAnalytics()
+    }
+
+    func setAnalyticsMetric(_ metric: AnalyticsMetric) async {
+        settings.analyticsMetric = metric
+        await reloadAnalytics()
+    }
+
+    func setAnalyticsBreakdown(_ breakdown: AnalyticsBreakdown) async {
+        settings.analyticsBreakdown = breakdown
+        await reloadAnalytics()
+    }
+
+    func setAnalyticsTerritory(_ territory: String?) async {
+        settings.analyticsTerritory = territory
+        await reloadAnalytics()
+    }
+
+    func setAnalyticsSource(_ source: String?) async {
+        settings.analyticsSource = source
+        await reloadAnalytics()
+    }
+
+    func setPopoverTab(_ tab: PopoverTab) {
+        settings.popoverTab = tab
+    }
+
+    func showAnalyticsMetricInMenuBar() {
+        settings.menuBarMetric = .fromAnalytics(settings.analyticsMetric)
+    }
+
+    func requestAnalyticsReports() async {
+        guard !isDemo, isConnected else { return }
+        isRequestingAnalytics = true
+        analyticsRequestError = nil
+        defer { isRequestingAnalytics = false }
+        do {
+            try await client.requestAnalyticsReports()
+            await reloadAnalytics()
+        } catch StarboardError.permissionDenied {
+            analyticsRequestError = String(localized: "Creating analytics reports needs an Admin API key.")
+        } catch {
+            analyticsRequestError = String(localized: "Starbar could not request analytics reports.")
+        }
+    }
+
+    func applyPreviewAnalyticsAccess(_ access: AnalyticsAccess) {
+        previewAnalyticsAccess = access
+        analyticsAccess = access
+    }
+
+    func reloadAnalytics() async {
+        let query = AnalyticsQuery(
+            accountID: accountID,
+            selection: settings.selection,
+            period: settings.analyticsPeriod,
+            metric: settings.analyticsMetric,
+            breakdown: settings.analyticsBreakdown,
+            territory: settings.analyticsTerritory,
+            source: settings.analyticsSource
+        )
+        let result = await client.analytics(query)
+        analytics = result
+        analyticsAccess = previewAnalyticsAccess ?? result.access
+        var overview: [AnalyticsMetric: Decimal] = [:]
+        for metric in AnalyticsMetric.allCases {
+            var metricQuery = query
+            metricQuery.metric = metric
+            metricQuery.breakdown = .date
+            if let total = await client.analytics(metricQuery).total {
+                overview[metric] = total
+            }
+        }
+        analyticsOverview = overview
+    }
+
     func markRead(_ review: Review) async {
         await client.markRead(review.key)
         await reloadQueries()
@@ -221,6 +305,7 @@ final class AppSession {
     }
 
     func openReview(appID: AppID, reviewID: ReviewID) async {
+        settings.popoverTab = .reviews
         await setSelection(.app(appID))
         if let review = reviews.first(where: { $0.id == reviewID }) {
             expandedReviewID = review.id
@@ -252,6 +337,13 @@ final class AppSession {
             }
             guard let entry = proceeds.first else { return nil }
             return Formatters.money(entry.value, currency: entry.key, compact: true)
+        case .impressions, .productPageViews, .conversionRate, .analyticsFirstTimeDownloads, .redownloads, .updates, .taps:
+            guard let metric = settings.menuBarMetric.analyticsMetric,
+                  let value = analyticsOverview[metric] else { return nil }
+            if metric == .conversionRate {
+                return Formatters.percent(value).replacingOccurrences(of: "+", with: "")
+            }
+            return NSDecimalNumber(decimal: value).intValue.formatted()
         }
     }
 
@@ -321,6 +413,7 @@ final class AppSession {
             lastError = error
         }
         freshness = summaryResult.freshness
+        await reloadAnalytics()
     }
 }
 

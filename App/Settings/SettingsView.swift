@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Bindable var session: AppSession
     @Bindable var settings: AppSettings
+    /// Preview captures stay offline and must not construct Sparkle or write the live profile.
+    var previewOnly = false
     @State private var keyID = ""
     @State private var issuerID = ""
     @State private var vendorNumber = ""
@@ -21,7 +23,7 @@ struct SettingsView: View {
                         Text(metric.title).tag(metric)
                     }
                 }
-                Text("The unread count stays visible. Proceeds appear in the menu bar only if you choose them.")
+                Text("The unread count stays visible. First-time downloads appear by default. You can also pin proceeds or the analytics metric selected in the popover.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -38,7 +40,7 @@ struct SettingsView: View {
                     Button(String(localized: "Reset demo")) {
                         Task { await session.resetDemo() }
                     }
-                    Text("Demo uses invented apps and never contacts Apple, Keychain or notifications.")
+                    Text("Demo uses invented apps and never contacts Apple, Keychain, notifications or update checks.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -46,6 +48,8 @@ struct SettingsView: View {
                 accountSection
                 notificationSection
             }
+
+            updatesSection
 
             Section {
                 Button(String(localized: "Quit Starbar")) {
@@ -115,6 +119,24 @@ struct SettingsView: View {
         }
     }
 
+    private var updatesSection: some View {
+        Section(String(localized: "Updates")) {
+            if session.isDemo {
+                LabeledContent(String(localized: "Version \(Updater.currentVersion)")) {
+                    Text("Unavailable in Demo")
+                        .foregroundStyle(.secondary)
+                }
+                Text("Demo stays offline and does not check for updates.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if previewOnly {
+                PreviewUpdatesControls()
+            } else {
+                LiveUpdatesControls()
+            }
+        }
+    }
+
     private var accessSummary: String {
         switch (session.reviewsAccess, session.salesAccess) {
         case (_, .missingVendor):
@@ -162,6 +184,56 @@ struct SettingsView: View {
     }
 }
 
+/// Static live-looking update controls for offline preview captures.
+private struct PreviewUpdatesControls: View {
+    var body: some View {
+        Toggle(String(localized: "Check for updates automatically"), isOn: .constant(true))
+        LabeledContent {
+            Button(String(localized: "Check Now")) {}
+        } label: {
+            Text("Version \(Updater.currentVersion)")
+            Text("Updates come from GitHub releases.")
+        }
+        Text("Updates come from GitHub releases. Check Now looks for a newer signed build.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+}
+
+/// Live Settings only. Demo must not construct this view, so Sparkle stays unused.
+private struct LiveUpdatesControls: View {
+    @Bindable private var updater = Updater.shared
+
+    var body: some View {
+        Toggle(String(localized: "Check for updates automatically"), isOn: $updater.automaticallyChecksForUpdates)
+        LabeledContent {
+            if updater.availableVersion != nil {
+                Button(String(localized: "Update")) { updater.update() }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(String(localized: "Check Now")) { updater.checkNow() }
+                    .disabled(updater.status == .checking)
+            }
+        } label: {
+            Text("Version \(Updater.currentVersion)")
+            Text(updateStatus)
+        }
+        Text("Updates come from GitHub releases. Check Now looks for a newer signed build.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private var updateStatus: String {
+        switch updater.status {
+        case .idle: String(localized: "Updates come from GitHub releases.")
+        case .checking: String(localized: "Checking…")
+        case .upToDate: String(localized: "Starbar is up to date.")
+        case .available(let version, _): String(localized: "Starbar \(version) is available.")
+        case .failed(let message): message
+        }
+    }
+}
+
 @MainActor
 final class SettingsWindowController {
     private let window: NSWindow
@@ -172,7 +244,7 @@ final class SettingsWindowController {
         window.title = String(localized: "Starbar Settings")
         window.styleMask = [.titled, .closable, .resizable]
         window.isReleasedWhenClosed = false
-        window.setContentSize(NSSize(width: 480, height: 760))
+        window.setContentSize(NSSize(width: 480, height: 860))
         window.minSize = NSSize(width: 480, height: 420)
     }
 

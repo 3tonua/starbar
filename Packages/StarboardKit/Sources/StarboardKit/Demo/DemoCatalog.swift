@@ -304,4 +304,13 @@ public actor DemoProvider: DataProvider {
             return DemoCatalog.snapshot(scenario: scenario)
         }
     }
+
+    public func fetchAnalytics() async throws -> AnalyticsSnapshot {
+        if scenario == .offline {
+            throw StarboardError.offline
+        }
+        return DemoCatalog.analyticsSnapshot(scenario: scenario)
+    }
+
+    public func requestAnalyticsReports() async throws {}
 }

@@ -28,5 +28,13 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Anton Ivanov. MIT License.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/3tonua/starbar/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>iC5NBbYyRsd7a1f5r+3IkXPAMDqNsvbLcrY5l7wsi3g=</string>
 </dict>
 </plist>

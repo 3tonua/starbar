@@ -23,6 +23,7 @@ enum PreviewRenderer {
             let session = AppSession(mode: .demo, settings: settings)
             await session.start()
 
+            session.setPopoverTab(.analytics)
             try write(
                 PopoverView(session: session, openSettings: {}, quit: {}),
                 appearance: .aqua,
@@ -33,6 +34,18 @@ enum PreviewRenderer {
                 appearance: .darkAqua,
                 to: directory.appendingPathComponent("popover-dark.png")
             )
+            session.setPopoverTab(.reviews)
+            try write(
+                PopoverView(session: session, openSettings: {}, quit: {}),
+                appearance: .aqua,
+                to: directory.appendingPathComponent("popover-reviews-light.png")
+            )
+            try write(
+                PopoverView(session: session, openSettings: {}, quit: {}),
+                appearance: .darkAqua,
+                to: directory.appendingPathComponent("popover-reviews-dark.png")
+            )
+            session.setPopoverTab(.analytics)
             try write(
                 SettingsView(session: session, settings: settings),
                 appearance: .aqua,
@@ -43,20 +56,42 @@ enum PreviewRenderer {
                 appearance: .darkAqua,
                 to: directory.appendingPathComponent("settings-dark.png")
             )
-
             let liveDefaults = UserDefaults(suiteName: "com.3tonua.starbar.preview.live")!
             liveDefaults.removePersistentDomain(forName: "com.3tonua.starbar.preview.live")
             let liveSettings = AppSettings(defaults: liveDefaults)
             let live = AppSession(mode: .live, settings: liveSettings, loadLiveCredentials: false)
             try write(
-                SettingsView(session: live, settings: liveSettings),
+                SettingsView(session: live, settings: liveSettings, previewOnly: true),
                 appearance: .aqua,
                 to: directory.appendingPathComponent("settings-connect-light.png")
             )
             try write(
-                SettingsView(session: live, settings: liveSettings),
+                SettingsView(session: live, settings: liveSettings, previewOnly: true),
                 appearance: .darkAqua,
                 to: directory.appendingPathComponent("settings-connect-dark.png")
+            )
+            live.setPopoverTab(.analytics)
+            live.applyPreviewAnalyticsAccess(.missingRequest)
+            try write(
+                PopoverView(session: live, openSettings: {}, quit: {}),
+                appearance: .aqua,
+                to: directory.appendingPathComponent("analytics-request-light.png")
+            )
+            try write(
+                PopoverView(session: live, openSettings: {}, quit: {}),
+                appearance: .darkAqua,
+                to: directory.appendingPathComponent("analytics-request-dark.png")
+            )
+            live.applyPreviewAnalyticsAccess(.awaitingReports)
+            try write(
+                PopoverView(session: live, openSettings: {}, quit: {}),
+                appearance: .aqua,
+                to: directory.appendingPathComponent("analytics-awaiting-light.png")
+            )
+            try write(
+                PopoverView(session: live, openSettings: {}, quit: {}),
+                appearance: .darkAqua,
+                to: directory.appendingPathComponent("analytics-awaiting-dark.png")
             )
             print("Rendered previews to \(directory.path)")
         } catch {

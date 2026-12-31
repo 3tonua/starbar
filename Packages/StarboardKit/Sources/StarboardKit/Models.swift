@@ -485,17 +485,20 @@ public struct StoredState: Hashable, Sendable, Codable {
     public var readKeys: Set<ReviewKey>
     public var lastError: String?
     public var hasCompletedInitialSync: Bool
+    public var analytics: AnalyticsSnapshot?
 
     public init(
         snapshot: Snapshot? = nil,
         readKeys: Set<ReviewKey> = [],
         lastError: String? = nil,
-        hasCompletedInitialSync: Bool = false
+        hasCompletedInitialSync: Bool = false,
+        analytics: AnalyticsSnapshot? = nil
     ) {
         self.snapshot = snapshot
         self.readKeys = readKeys
         self.lastError = lastError
         self.hasCompletedInitialSync = hasCompletedInitialSync
+        self.analytics = analytics
     }
 
     public init(from decoder: Decoder) throws {
@@ -504,6 +507,7 @@ public struct StoredState: Hashable, Sendable, Codable {
         readKeys = try container.decodeIfPresent(Set<ReviewKey>.self, forKey: .readKeys) ?? []
         lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
         hasCompletedInitialSync = try container.decodeIfPresent(Bool.self, forKey: .hasCompletedInitialSync) ?? false
+        analytics = try container.decodeIfPresent(AnalyticsSnapshot.self, forKey: .analytics)
     }
 }
 
